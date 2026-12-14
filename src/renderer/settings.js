@@ -50,6 +50,9 @@ async function kickAccount() {
   $('kacct').classList.toggle('kon', st.loggedIn);
   $('klogin').hidden = !st.configured || st.loggedIn;
   $('klogout').hidden = !st.loggedIn;
+  // Sem app da Kick configurado: a Kick fica só lendo, então esconde a parte do login.
+  $('kacct').parentElement.hidden = !st.configured;
+  $('khint').hidden = !st.configured;
 }
 $('klogin').addEventListener('click', async () => {
   $('klogin').disabled = true;

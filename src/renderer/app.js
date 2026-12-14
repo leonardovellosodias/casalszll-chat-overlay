@@ -622,7 +622,7 @@ function openCard(m, x, y) {
   $('#ucName').textContent = cardTarget.name;
   const canKick = platform !== 'kick' || kickAuth.loggedIn;
   $('#ucInfo').textContent = platform === 'kick'
-    ? (canKick ? 'Kick · moderar este usuário' : 'Kick · entre com a Kick nas Configurações para moderar')
+    ? (canKick ? 'Kick · moderar este usuário' : kickAuth.configured ? 'Kick · entre com a Kick nas Configurações para moderar' : 'Kick · só leitura (modere pelo site da Kick)')
     : 'Twitch · moderar este usuário';
   card.querySelectorAll('button[data-act]').forEach((b) => {
     if (b.dataset.act === 'close') return;
