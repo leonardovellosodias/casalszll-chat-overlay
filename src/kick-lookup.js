@@ -6,7 +6,7 @@ const { BrowserWindow, net } = require('electron');
 function parse(text) {
   try {
     const d = JSON.parse(text);
-    if (d?.chatroom?.id) return { chatroomId: d.chatroom.id, channelId: d.id || d.chatroom.channel_id || null };
+    if (d?.chatroom?.id) return { chatroomId: d.chatroom.id, channelId: d.id || d.chatroom.channel_id || null, userId: d.user_id || d.user?.id || null };
   } catch {}
   return null;
 }

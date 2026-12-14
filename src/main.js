@@ -3,6 +3,7 @@ const { app, BrowserWindow, globalShortcut, ipcMain, Menu, Tray, screen, shell, 
 const path = require('path');
 const store = require('./store');
 const twitch = require('./twitch-auth');
+const kickAuth = require('./kick-auth');
 const { lookupKick, kickPusher } = require('./kick-lookup');
 
 const HOTKEY = 'Control+Alt+F9';
@@ -196,7 +197,7 @@ function setupUpdater() {
 ipcMain.handle('settings:get', () => store.get());
 ipcMain.handle('settings:set', (_e, patch) => {
   const allowed = ['fontSize', 'bgOpacity', 'width', 'messageSeconds', 'messagesFixed', 'showEvents',
-    'twitchChannel', 'kickEnabled', 'kickChannel', 'autoUpdate'];
+    'twitchChannel', 'kickEnabled', 'kickChannel', 'autoUpdate', 'sendTo'];
   const clean = {};
   for (const k of allowed) if (k in patch) clean[k] = patch[k];
   if ('twitchChannel' in clean) clean.twitchChannel = String(clean.twitchChannel).trim().toLowerCase().replace(/^.*twitch\.tv\//, '');
@@ -243,6 +244,31 @@ ipcMain.handle('kick:lookup', async (_e, force) => {
 });
 
 ipcMain.handle('kick:pusher', () => kickPusher());
+
+// ---- Kick: login e API oficial (enviar mensagem, ban, timeout, apagar) ----
+ipcMain.handle('kickauth:status', () => kickAuth.status());
+ipcMain.handle('kickauth:login', async () => {
+  try {
+    const r = await kickAuth.login();
+    broadcast('kickauth:changed', kickAuth.status());
+    return { ok: true, ...r };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('kickauth:cancel', () => kickAuth.cancel());
+ipcMain.handle('kickauth:logout', async () => {
+  await kickAuth.logout();
+  broadcast('kickauth:changed', kickAuth.status());
+  return true;
+});
+ipcMain.handle('kick:api', async (_e, method, p, body) => {
+  if (!/^(GET|POST|DELETE|PATCH)$/.test(method) || !/^\/(chat|moderation|users|channels)\b/.test(p)) return { ok: false, error: 'Chamada não permitida' };
+  try { return await kickAuth.api(method, p, body); } catch (e) { return { ok: false, error: e.message }; }
+});
+// Descobre o número de usuário de alguém na Kick pelo nome.
+ipcMain.handle('kick:userId', async (_e, username) => {
+  const r = await lookupKick(String(username || '').replace(/^@/, '').toLowerCase());
+  return r?.userId || null;
+});
 
 ipcMain.handle('win:toggleLock', () => { setLocked(!locked); return locked; });
 ipcMain.handle('win:isLocked', () => locked);

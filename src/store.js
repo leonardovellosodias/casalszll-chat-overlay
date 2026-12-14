@@ -17,6 +17,7 @@ const DEFAULTS = {
   kickChatroomId: null,  // descoberto automaticamente
   kickChannelId: null,
   autoUpdate: true,
+  sendTo: 'both',        // onde a mensagem digitada vai: twitch | kick | both
   x: null,
   y: null,
   locked: false

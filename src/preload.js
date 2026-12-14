@@ -23,6 +23,13 @@ contextBridge.exposeInMainWorld('casal', {
 
   kickLookup: (force) => ipcRenderer.invoke('kick:lookup', force),
   kickPusher: () => ipcRenderer.invoke('kick:pusher'),
+  kickAuthStatus: () => ipcRenderer.invoke('kickauth:status'),
+  kickLogin: () => ipcRenderer.invoke('kickauth:login'),
+  kickLoginCancel: () => ipcRenderer.invoke('kickauth:cancel'),
+  kickLogout: () => ipcRenderer.invoke('kickauth:logout'),
+  onKickAuth: on('kickauth:changed'),
+  kickApi: (method, p, body) => ipcRenderer.invoke('kick:api', method, p, body),
+  kickUserId: (username) => ipcRenderer.invoke('kick:userId', username),
 
   toggleLock: () => ipcRenderer.invoke('win:toggleLock'),
   isLocked: () => ipcRenderer.invoke('win:isLocked'),

@@ -24,16 +24,18 @@
 
     <section id="login" hidden>
       <div class="loginCard">
-        <h2>Entrar com a Twitch</h2>
+        <h2 id="loginTitle">Entrar com a Twitch</h2>
         <p id="loginText">Clique no botão abaixo. O navegador vai abrir na página da Twitch: confira se o código é o mesmo e clique em <b>Autorizar</b>.</p>
         <div id="loginCode" hidden></div>
         <button id="btnLogin" class="primary">Entrar com a Twitch</button>
         <button id="btnLoginCancel" class="ghost" hidden>Cancelar</button>
+        <button id="btnLoginLater" class="ghost" hidden>Agora não</button>
         <p id="loginError" class="err"></p>
       </div>
     </section>
 
     <footer id="composer">
+      <button id="btnTarget" class="target both" hidden>T+K</button>
       <input id="msgInput" type="text" maxlength="500" placeholder="Enviar mensagem..." autocomplete="off">
       <button id="btnSend" class="primary">Enviar</button>
     </footer>
@@ -45,6 +47,8 @@
     <p id="ucInfo"></p>
     <button data-act="to60">⏱ Timeout 1 min</button>
     <button data-act="to600">⏱ Timeout 10 min</button>
+    <button data-act="to3600">⏱ Timeout 1 hora</button>
+    <button data-act="shout" data-only="twitch">📣 Shoutout</button>
     <button data-act="del" id="ucDel">🗑 Apagar esta mensagem</button>
     <button data-act="ban" class="danger" id="ucBan">⛔ Banir</button>
     <button data-act="close" class="ghost">Fechar</button>

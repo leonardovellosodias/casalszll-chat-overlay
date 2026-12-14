@@ -336,7 +336,8 @@ async function startTwitch() {
     const d = u?.data?.[0];
     if (!d) { notice(`Canal da Twitch "${channel}" não encontrado.`, 'err'); return; }
     broadcaster = { id: d.id, login: d.login, name: d.display_name };
-    $('#msgInput').placeholder = `Enviar mensagem como ${session.login}...`;
+    updateTargetButton();
+    if (session.missingScopes?.length) askRelogin();
     await loadBadges();
     connectTwitchWs();
     setStatus();
@@ -346,19 +347,255 @@ async function startTwitch() {
   }
 }
 
-// ---------- enviar mensagem ----------
+// ================= enviar mensagem e comandos =================
+// Para onde vai o que você digita: Twitch, Kick ou as duas.
+let kickAuth = { configured: false, loggedIn: false };
+let kickBroadcasterId = null;   // id do dono do canal da Kick (para mandar mensagem/moderar)
+const kickUserIds = new Map();  // nome (minúsculo) -> id na Kick, aprendido pelas mensagens
+
+function targets() {
+  const want = settings?.sendTo || 'both';
+  const t = [];
+  if (want !== 'kick' && session && broadcaster) t.push('twitch');
+  if (want !== 'twitch' && kickAuth.loggedIn && settings?.kickEnabled) t.push('kick');
+  return t;
+}
+
+function updateTargetButton() {
+  const b = $('#btnTarget');
+  const want = settings?.sendTo || 'both';
+  const kickOk = kickAuth.loggedIn && settings?.kickEnabled;
+  b.hidden = !kickOk; // sem login da Kick, tudo vai só para a Twitch
+  b.className = `target ${want}`;
+  b.textContent = want === 'twitch' ? 'T' : want === 'kick' ? 'K' : 'T+K';
+  b.title = want === 'twitch' ? 'Enviando só na Twitch (clique para trocar)'
+    : want === 'kick' ? 'Enviando só na Kick (clique para trocar)' : 'Enviando na Twitch e na Kick (clique para trocar)';
+  const names = targets().map((x) => (x === 'twitch' ? 'Twitch' : 'Kick'));
+  $('#msgInput').placeholder = names.length ? `Mensagem ou /comando (${names.join(' + ')})...` : 'Entre com a Twitch ou Kick para enviar';
+}
+$('#btnTarget').addEventListener('click', () => {
+  const order = ['both', 'twitch', 'kick'];
+  const next = order[(order.indexOf(settings.sendTo || 'both') + 1) % order.length];
+  window.casal.setSettings({ sendTo: next });
+});
+
+async function kickApi(method, p, body) {
+  const r = await window.casal.kickApi(method, p, body);
+  if (!r.ok) {
+    const e = new Error(r.status === 403 ? 'sem permissão na Kick (você é moderador?)' : r.error || `Erro ${r.status}`);
+    e.status = r.status;
+    throw e;
+  }
+  return r.data;
+}
+
+async function ensureKickBroadcaster() {
+  if (kickBroadcasterId) return kickBroadcasterId;
+  try {
+    const d = await kickApi('GET', `/channels?slug=${encodeURIComponent(settings.kickChannel)}`);
+    kickBroadcasterId = d?.data?.[0]?.broadcaster_user_id || null;
+  } catch {}
+  if (!kickBroadcasterId) kickBroadcasterId = await window.casal.kickUserId(settings.kickChannel);
+  return kickBroadcasterId;
+}
+
+async function twitchUser(login) {
+  const d = await helix('GET', `/users?login=${encodeURIComponent(login.replace(/^@/, '').toLowerCase())}`);
+  const u = d?.data?.[0];
+  if (!u) throw new Error(`usuário "${login}" não existe na Twitch`);
+  return u;
+}
+async function kickUserId(name) {
+  const key = name.replace(/^@/, '').toLowerCase();
+  if (kickUserIds.has(key)) return kickUserIds.get(key);
+  const id = await window.casal.kickUserId(key);
+  if (!id) throw new Error(`usuário "${name}" não encontrado na Kick`);
+  kickUserIds.set(key, id);
+  return id;
+}
+
+// "10m", "1h", "30s", "600" -> segundos
+function parseDuration(txt, def) {
+  if (!txt) return def;
+  const m = /^(\d+)\s*([smhd]?)$/i.exec(txt);
+  if (!m) return null;
+  const n = Number(m[1]);
+  return n * ({ s: 1, m: 60, h: 3600, d: 86400 }[(m[2] || 's').toLowerCase()]);
+}
+
+const HELP = [
+  '/ban nome [motivo] · /unban nome',
+  '/timeout nome [10m, 1h, 600...] [motivo] · /untimeout nome',
+  '/clear (limpa o chat) · /shoutout nome · /raid canal · /unraid',
+  '/vip nome · /unvip nome · /mod nome · /unmod nome · /announce texto',
+  '/slow [segundos] · /slowoff · /emoteonly · /emoteonlyoff · /followers [minutos] · /followersoff · /subscribers · /subscribersoff',
+  'Comandos de moderação vão para a(s) plataforma(s) do botão T / K / T+K. Shoutout, raid, VIP, mod, anúncio e modos de chat são só da Twitch.'
+];
+
+const TWITCH_ONLY = new Set(['shoutout', 'so', 'raid', 'unraid', 'vip', 'unvip', 'mod', 'unmod', 'announce', 'slow', 'slowoff',
+  'emoteonly', 'emoteonlyoff', 'followers', 'followersoff', 'subscribers', 'subscribersoff', 'clear']);
+
+async function runTwitchCommand(cmd, args, rest) {
+  const B = broadcaster.id, M = session.userId;
+  const q = `broadcaster_id=${B}&moderator_id=${M}`;
+  const need = () => { if (!args[0]) throw new Error(`falta o nome: /${cmd} nome`); };
+  switch (cmd) {
+    case 'ban': need(); {
+      const u = await twitchUser(args[0]);
+      await helix('POST', `/moderation/bans?${q}`, { data: { user_id: u.id, reason: args.slice(1).join(' ') || undefined } });
+      return `${u.display_name} foi banido.`;
+    }
+    case 'timeout': need(); {
+      const secs = parseDuration(args[1], 600);
+      if (!secs) throw new Error('tempo inválido (ex.: 60, 10m, 1h)');
+      const u = await twitchUser(args[0]);
+      await helix('POST', `/moderation/bans?${q}`, { data: { user_id: u.id, duration: Math.min(secs, 1209600), reason: args.slice(2).join(' ') || undefined } });
+      return `${u.display_name} levou timeout de ${args[1] || '10m'}.`;
+    }
+    case 'unban': case 'untimeout': need(); {
+      const u = await twitchUser(args[0]);
+      await helix('DELETE', `/moderation/bans?${q}&user_id=${u.id}`);
+      return cmd === 'unban' ? `${u.display_name} foi desbanido.` : `Timeout de ${u.display_name} removido.`;
+    }
+    case 'clear':
+      await helix('DELETE', `/moderation/chat?${q}`);
+      return 'Chat da Twitch limpo.';
+    case 'shoutout': case 'so': need(); {
+      const u = await twitchUser(args[0]);
+      await helix('POST', `/chat/shoutouts?from_broadcaster_id=${B}&to_broadcaster_id=${u.id}&moderator_id=${M}`);
+      return `Shoutout para ${u.display_name} enviado!`;
+    }
+    case 'raid': need(); {
+      const u = await twitchUser(args[0]);
+      await helix('POST', `/raids?from_broadcaster_id=${B}&to_broadcaster_id=${u.id}`);
+      return `Raid para ${u.display_name} iniciada! Confirme no painel da Twitch se quiser sair antes.`;
+    }
+    case 'unraid':
+      await helix('DELETE', `/raids?broadcaster_id=${B}`);
+      return 'Raid cancelada.';
+    case 'vip': case 'unvip': need(); {
+      const u = await twitchUser(args[0]);
+      await helix(cmd === 'vip' ? 'POST' : 'DELETE', `/channels/vips?broadcaster_id=${B}&user_id=${u.id}`);
+      return cmd === 'vip' ? `${u.display_name} agora é VIP.` : `${u.display_name} não é mais VIP.`;
+    }
+    case 'mod': case 'unmod': need(); {
+      const u = await twitchUser(args[0]);
+      await helix(cmd === 'mod' ? 'POST' : 'DELETE', `/moderation/moderators?broadcaster_id=${B}&user_id=${u.id}`);
+      return cmd === 'mod' ? `${u.display_name} agora é moderador.` : `${u.display_name} não é mais moderador.`;
+    }
+    case 'announce':
+      if (!rest) throw new Error('escreva o texto: /announce texto');
+      await helix('POST', `/chat/announcements?${q}`, { message: rest, color: 'purple' });
+      return null;
+    case 'slow': {
+      const s = parseDuration(args[0], 30);
+      await helix('PATCH', `/chat/settings?${q}`, { slow_mode: true, slow_mode_wait_time: Math.max(3, Math.min(120, s || 30)) });
+      return 'Modo lento ligado.';
+    }
+    case 'slowoff': await helix('PATCH', `/chat/settings?${q}`, { slow_mode: false }); return 'Modo lento desligado.';
+    case 'emoteonly': await helix('PATCH', `/chat/settings?${q}`, { emote_mode: true }); return 'Modo só emotes ligado.';
+    case 'emoteonlyoff': await helix('PATCH', `/chat/settings?${q}`, { emote_mode: false }); return 'Modo só emotes desligado.';
+    case 'followers': {
+      const min = args[0] ? Math.round((parseDuration(args[0].replace(/^(\d+)$/, '$1m'), 0) || 0) / 60) : 0;
+      await helix('PATCH', `/chat/settings?${q}`, { follower_mode: true, follower_mode_duration: Math.min(129600, min) });
+      return 'Modo só seguidores ligado.';
+    }
+    case 'followersoff': await helix('PATCH', `/chat/settings?${q}`, { follower_mode: false }); return 'Modo só seguidores desligado.';
+    case 'subscribers': await helix('PATCH', `/chat/settings?${q}`, { subscriber_mode: true }); return 'Modo só inscritos ligado.';
+    case 'subscribersoff': await helix('PATCH', `/chat/settings?${q}`, { subscriber_mode: false }); return 'Modo só inscritos desligado.';
+  }
+  return undefined; // comando desconhecido
+}
+
+async function runKickCommand(cmd, args) {
+  const B = await ensureKickBroadcaster();
+  if (!B) throw new Error('não achei o canal da Kick');
+  const need = () => { if (!args[0]) throw new Error(`falta o nome: /${cmd} nome`); };
+  switch (cmd) {
+    case 'ban': need(); {
+      const id = await kickUserId(args[0]);
+      await kickApi('POST', '/moderation/bans', { broadcaster_user_id: B, user_id: id, reason: args.slice(1).join(' ').slice(0, 100) || undefined });
+      return `${args[0]} foi banido.`;
+    }
+    case 'timeout': need(); {
+      const secs = parseDuration(args[1], 600);
+      if (!secs) throw new Error('tempo inválido (ex.: 60, 10m, 1h)');
+      const id = await kickUserId(args[0]);
+      await kickApi('POST', '/moderation/bans', { broadcaster_user_id: B, user_id: id, duration: Math.max(1, Math.min(10080, Math.round(secs / 60))), reason: args.slice(2).join(' ').slice(0, 100) || undefined });
+      return `${args[0]} levou timeout de ${args[1] || '10m'}.`;
+    }
+    case 'unban': case 'untimeout': need(); {
+      const id = await kickUserId(args[0]);
+      await kickApi('DELETE', '/moderation/bans', { broadcaster_user_id: B, user_id: id });
+      return cmd === 'unban' ? `${args[0]} foi desbanido.` : `Timeout de ${args[0]} removido.`;
+    }
+  }
+  return undefined;
+}
+
+async function sendText(text) {
+  const list = targets();
+  if (!list.length) { notice('Entre com a Twitch (ou com a Kick nas Configurações) para enviar mensagens.', 'err'); return false; }
+  let ok = true;
+  for (const t of list) {
+    try {
+      if (t === 'twitch') {
+        const r = await helix('POST', '/chat/messages', { broadcaster_id: broadcaster.id, sender_id: session.userId, message: text });
+        const d = r?.data?.[0];
+        if (d && !d.is_sent) { ok = false; notice(`Twitch: mensagem não enviada (${d.drop_reason?.message || 'bloqueada'})`, 'err'); }
+      } else {
+        const B = await ensureKickBroadcaster();
+        const r = await kickApi('POST', '/chat', { broadcaster_user_id: B, content: text, type: 'user' });
+        if (r?.data && r.data.is_sent === false) { ok = false; notice('Kick: mensagem não enviada.', 'err'); }
+      }
+    } catch (e) {
+      ok = false;
+      notice(`${t === 'twitch' ? 'Twitch' : 'Kick'}: mensagem não enviada (${e.message})`, 'err');
+    }
+  }
+  return ok;
+}
+
+async function runCommand(line) {
+  const [head, ...args] = line.slice(1).trim().split(/\s+/);
+  const cmd = (head || '').toLowerCase();
+  const rest = line.slice(1).trim().slice(head.length).trim();
+  if (cmd === 'ajuda' || cmd === 'help' || cmd === 'comandos') { HELP.forEach((h) => notice(h)); return true; }
+  // "/me" e comandos que não conhecemos vão como texto normal? Não: avisamos para não vazar no chat.
+  const list = targets();
+  if (!list.length) { notice('Entre com a Twitch ou com a Kick para usar comandos.', 'err'); return false; }
+  let known = false;
+  for (const t of list) {
+    if (t === 'kick' && TWITCH_ONLY.has(cmd)) {
+      if (!list.includes('twitch')) notice(`/${cmd} não existe na Kick (só na Twitch).`, 'err');
+      continue;
+    }
+    try {
+      const msg = t === 'twitch' ? await runTwitchCommand(cmd, args, rest) : await runKickCommand(cmd, args);
+      if (msg === undefined) continue;
+      known = true;
+      if (msg) notice(`${t === 'twitch' ? 'Twitch' : 'Kick'}: ${msg}`);
+    } catch (e) {
+      known = true;
+      const why = e.status === 403 ? 'sem permissão (precisa ser dono/moderador; se for comando novo, entre de novo com a Twitch)' : e.message;
+      notice(`${t === 'twitch' ? 'Twitch' : 'Kick'}: /${cmd} falhou: ${why}`, 'err');
+    }
+  }
+  if (!known && !list.every((t) => t === 'kick' && TWITCH_ONLY.has(cmd))) {
+    notice(`Comando /${cmd} não existe aqui. Digite /ajuda para ver a lista.`, 'err');
+    return false;
+  }
+  return true;
+}
+
 async function sendMessage() {
   const input = $('#msgInput');
   const text = input.value.trim();
-  if (!text || !session || !broadcaster) return;
+  if (!text) return;
   $('#btnSend').disabled = true;
   try {
-    const r = await helix('POST', '/chat/messages', { broadcaster_id: broadcaster.id, sender_id: session.userId, message: text });
-    const d = r?.data?.[0];
-    if (d && !d.is_sent) notice(`Mensagem não enviada: ${d.drop_reason?.message || 'bloqueada pela Twitch'}`, 'err');
-    else input.value = '';
-  } catch (e) {
-    notice(`Mensagem não enviada: ${e.message}`, 'err');
+    const ok = text.startsWith('/') ? await runCommand(text) : await sendText(text);
+    if (ok) input.value = '';
   } finally {
     $('#btnSend').disabled = false;
     input.focus();
@@ -374,15 +611,23 @@ feed.addEventListener('click', (e) => {
   const n = e.target.closest('.n.clickable');
   if (!n) return;
   const m = n.closest('.m');
-  if (!m || m.dataset.platform !== 'twitch') return;
+  if (!m) return;
   openCard(m, e.clientX, e.clientY);
 });
 
 function openCard(m, x, y) {
-  cardTarget = { uid: m.dataset.uid, login: m.dataset.login, name: m.dataset.name, mid: m.dataset.mid };
+  const platform = m.dataset.platform;
+  cardTarget = { platform, uid: m.dataset.uid, login: m.dataset.login, name: m.dataset.name, mid: m.dataset.mid };
   const card = $('#userCard');
   $('#ucName').textContent = cardTarget.name;
-  $('#ucInfo').textContent = 'Twitch · moderar este usuário';
+  const canKick = platform !== 'kick' || kickAuth.loggedIn;
+  $('#ucInfo').textContent = platform === 'kick'
+    ? (canKick ? 'Kick · moderar este usuário' : 'Kick · entre com a Kick nas Configurações para moderar')
+    : 'Twitch · moderar este usuário';
+  card.querySelectorAll('button[data-act]').forEach((b) => {
+    if (b.dataset.act === 'close') return;
+    b.hidden = !canKick || (b.dataset.only && b.dataset.only !== platform);
+  });
   $('#ucMsg').textContent = '';
   $('#ucBan').classList.remove('confirm');
   $('#ucBan').textContent = '⛔ Banir';
@@ -394,33 +639,37 @@ function openCard(m, x, y) {
 function closeCard() { $('#userCard').hidden = true; cardTarget = null; }
 
 $('#userCard').addEventListener('click', async (e) => {
-  const act = e.target.closest('button')?.dataset.act;
+  const btn = e.target.closest('button');
+  const act = btn?.dataset.act;
   if (!act || !cardTarget) return;
   if (act === 'close') return closeCard();
-  if (act === 'ban' && !e.target.classList.contains('confirm')) {
-    e.target.classList.add('confirm');
-    e.target.textContent = '⛔ Clique de novo para BANIR';
+  if (act === 'ban' && !btn.classList.contains('confirm')) {
+    btn.classList.add('confirm');
+    btn.textContent = '⛔ Clique de novo para BANIR';
     return;
   }
-  const q = `broadcaster_id=${broadcaster.id}&moderator_id=${session.userId}`;
+  const t = cardTarget;
+  const secs = { to60: 60, to600: 600, to3600: 3600 }[act];
   try {
-    if (act === 'del') {
-      await helix('DELETE', `/moderation/chat?${q}&message_id=${encodeURIComponent(cardTarget.mid)}`);
-      notice(`Mensagem de ${cardTarget.name} apagada.`);
+    if (t.platform === 'twitch') {
+      const q = `broadcaster_id=${broadcaster.id}&moderator_id=${session.userId}`;
+      if (act === 'del') await helix('DELETE', `/moderation/chat?${q}&message_id=${encodeURIComponent(t.mid)}`);
+      else if (act === 'shout') await helix('POST', `/chat/shoutouts?from_broadcaster_id=${broadcaster.id}&to_broadcaster_id=${t.uid}&moderator_id=${session.userId}`);
+      else await helix('POST', `/moderation/bans?${q}`, { data: { user_id: t.uid, ...(secs ? { duration: secs } : {}) } });
     } else {
-      const data = { user_id: cardTarget.uid };
-      if (act === 'to60') data.duration = 60;
-      if (act === 'to600') data.duration = 600;
-      await helix('POST', `/moderation/bans?${q}`, { data });
-      notice(act === 'ban' ? `${cardTarget.name} foi banido.` : `${cardTarget.name} levou timeout de ${data.duration === 60 ? '1 min' : '10 min'}.`);
+      const B = await ensureKickBroadcaster();
+      if (act === 'del') await kickApi('DELETE', `/chat/${encodeURIComponent(t.mid)}`);
+      else await kickApi('POST', '/moderation/bans', { broadcaster_user_id: B, user_id: Number(t.uid), ...(secs ? { duration: secs / 60 } : {}) });
     }
+    const label = { del: `Mensagem de ${t.name} apagada.`, shout: `Shoutout para ${t.name} enviado!`, ban: `${t.name} foi banido.` }[act]
+      || `${t.name} levou timeout de ${secs === 60 ? '1 min' : secs === 600 ? '10 min' : '1 hora'}.`;
+    notice(`${t.platform === 'twitch' ? 'Twitch' : 'Kick'}: ${label}`);
     closeCard();
   } catch (err) {
-    $('#ucMsg').textContent = err.status === 403 ? 'Você não é moderador deste canal.' : `Não deu: ${err.message}`;
+    $('#ucMsg').textContent = err.status === 403 ? 'Sem permissão (você é moderador? se for shoutout, entre de novo com a Twitch).' : `Não deu: ${err.message}`;
   }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCard(); });
-
 // ================= Kick =================
 let kickPusherCfg = null; // { key, cluster } pedido à Kick
 let kws = null;
@@ -462,11 +711,14 @@ function renderKickMessage(d) {
   el.dataset.platform = 'kick';
   el.dataset.mid = d.id;
   el.dataset.login = (s.username || '').toLowerCase();
+  el.dataset.uid = s.id;
+  el.dataset.name = s.username;
+  if (s.id && s.username) kickUserIds.set(s.username.toLowerCase(), s.id);
   if (isMention(d.content)) el.classList.add('mention');
   const reply = d.type === 'reply' && d.metadata?.original_sender
     ? `<span class="reply">↪ respondendo @${esc(d.metadata.original_sender.username)}: ${esc((d.metadata.original_message?.content || '').slice(0, 60))}</span>` : '';
   const color = readable(s.identity?.color, s.username);
-  el.innerHTML = `${reply}${platformTag('kick')}${kickBadges(s.identity?.badges)}<span class="n" style="color:${color}">${esc(s.username)}</span><span class="txt">${kickContent(d.content || '')}</span>`;
+  el.innerHTML = `${reply}${platformTag('kick')}${kickBadges(s.identity?.badges)}<span class="n clickable" style="color:${color}">${esc(s.username)}</span><span class="txt">${kickContent(d.content || '')}</span>`;
   addLine(el);
 }
 
@@ -556,11 +808,24 @@ async function startKick() {
 // ================= login =================
 function showLogin() {
   $('#login').hidden = false;
+  $('#loginTitle').textContent = 'Entrar com a Twitch';
   $('#btnLogin').hidden = false;
   $('#btnLoginCancel').hidden = true;
   $('#loginCode').hidden = true;
 }
-function hideLogin() { $('#login').hidden = true; }
+function hideLogin() { $('#login').hidden = true; $('#btnLoginLater').hidden = true; }
+
+// Versão nova com comandos novos: a Twitch precisa liberar permissões a mais (entrar de novo, uma vez).
+let reloginAsked = false;
+function askRelogin() {
+  if (reloginAsked) return;
+  reloginAsked = true;
+  showLogin();
+  $('#loginTitle').textContent = 'Liberar os comandos novos';
+  $('#loginText').innerHTML = 'Esta versão tem comandos novos (/shoutout, /raid, /vip...). Entre de novo com a Twitch uma vez para liberar. Confira o código e clique em <b>Autorizar</b>.';
+  $('#btnLoginLater').hidden = false;
+}
+$('#btnLoginLater').addEventListener('click', hideLogin);
 
 $('#btnLogin').addEventListener('click', async () => {
   $('#loginError').textContent = '';
@@ -568,6 +833,7 @@ $('#btnLogin').addEventListener('click', async () => {
   const r = await window.casal.authStart();
   $('#btnLogin').disabled = false;
   if (!r.ok) { $('#loginError').textContent = r.error; return; }
+  $('#btnLoginLater').hidden = true;
   $('#loginCode').textContent = r.userCode;
   $('#loginCode').hidden = false;
   $('#btnLogin').hidden = true;
@@ -635,7 +901,9 @@ function applySettings(s) {
   document.documentElement.style.setProperty('--fs', `${s.fontSize}px`);
   document.documentElement.style.setProperty('--bga', String(s.bgOpacity / 100));
   if (!s.showEvents) feed.querySelectorAll('.ev').forEach((e) => e.remove());
+  updateTargetButton();
   if (prev) {
+    if (prev.kickChannel !== s.kickChannel) kickBroadcasterId = null;
     if (prev.twitchChannel !== s.twitchChannel) startTwitch();
     if (prev.kickEnabled !== s.kickEnabled || prev.kickChannel !== s.kickChannel) startKick();
   }
@@ -654,11 +922,20 @@ window.casal.onAuth((st) => {
   }
 });
 window.casal.onNotice(({ text }) => notice(text));
+window.casal.onKickAuth((st) => {
+  const was = kickAuth.loggedIn;
+  kickAuth = st;
+  kickBroadcasterId = null;
+  updateTargetButton();
+  if (st.loggedIn && !was) notice(`Kick conectada como ${st.name || 'você'} ✅ Agora dá pra enviar e moderar na Kick.`);
+});
 
 // ================= início =================
 (async () => {
   applySettings(await window.casal.getSettings());
+  kickAuth = await window.casal.kickAuthStatus();
   applyLock(await window.casal.isLocked(), false);
+  updateTargetButton();
   notice('Ctrl+Alt+F9 trava/destrava o chat. Destravado: arraste pela barra roxa e use o cantinho para mudar o tamanho.');
   startTwitch();
   startKick();

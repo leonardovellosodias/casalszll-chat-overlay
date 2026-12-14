@@ -10,7 +10,13 @@ const SCOPES = [
   'user:write:chat',                 // enviar mensagens
   'moderator:read:followers',        // aviso de novo seguidor
   'moderator:manage:banned_users',   // timeout / ban
-  'moderator:manage:chat_messages'   // apagar mensagem
+  'moderator:manage:chat_messages',  // apagar mensagem / limpar chat
+  'moderator:manage:shoutouts',      // /shoutout
+  'moderator:manage:announcements',  // /announce
+  'moderator:manage:chat_settings',  // /slow, /emoteonly, /followers, /subscribers
+  'channel:manage:raids',            // /raid
+  'channel:manage:vips',             // /vip
+  'channel:manage:moderators'        // /mod
 ].join(' ');
 
 const ID = 'https://id.twitch.tv/oauth2';
@@ -67,6 +73,7 @@ async function validate() {
     const d = await res.json();
     auth.login = d.login;
     auth.user_id = d.user_id;
+    auth.scopes = d.scopes || [];
     auth.expires_at = Date.now() + (d.expires_in || 0) * 1000;
     return true;
   } catch {
@@ -107,13 +114,19 @@ async function getSession() {
     if (!(await refresh())) return null;
   }
   persist();
-  return { token: auth.access_token, login: auth.login, userId: auth.user_id, clientId: CLIENT_ID };
+  return sessionObj();
+}
+
+function sessionObj() {
+  const have = new Set(auth.scopes || []);
+  const missing = SCOPES.split(' ').filter((x) => !have.has(x));
+  return { token: auth.access_token, login: auth.login, userId: auth.user_id, clientId: CLIENT_ID, missingScopes: auth.scopes ? missing : [] };
 }
 
 async function forceRefresh() {
   if (!auth) restore();
   if (!(await refresh())) return null;
-  return { token: auth.access_token, login: auth.login, userId: auth.user_id, clientId: CLIENT_ID };
+  return sessionObj();
 }
 
 let pendingLogin = null;

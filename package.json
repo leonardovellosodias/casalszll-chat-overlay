@@ -1,7 +1,7 @@
 {
   "name": "casalszll-chat-overlay",
   "productName": "CasalszLL Chat",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Chat da live (Twitch + Kick) sobreposto ao jogo",
   "main": "src/main.js",
   "author": "CasalszLL",
@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/twitch-auth.js && node --check src/kick-lookup.js && node --check src/store.js && node --check src/renderer/app.js && node --check src/renderer/settings.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/twitch-auth.js && node --check src/kick-lookup.js && node --check src/kick-auth.js && node --check src/store.js && node --check src/renderer/app.js && node --check src/renderer/settings.js",
     "dist": "electron-builder --win --publish never",
     "release": "electron-builder --win --publish always"
   },

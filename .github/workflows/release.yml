@@ -49,6 +49,19 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Colocar a chave do app da Kick (segredos do GitHub)
+        if: steps.ver.outputs.skip == 'false'
+        shell: bash
+        run: |
+          if [ -n "$KICK_CLIENT_ID" ] && [ -n "$KICK_CLIENT_SECRET" ]; then
+            node -e "require('fs').writeFileSync('src/kick-app.json', JSON.stringify({clientId: process.env.KICK_CLIENT_ID, clientSecret: process.env.KICK_CLIENT_SECRET}))"
+            echo "Login da Kick ativado"
+          else
+            echo "Sem segredos KICK_CLIENT_ID/KICK_CLIENT_SECRET: login da Kick fica desativado"
+          fi
+        env:
+          KICK_CLIENT_ID: ${{ secrets.KICK_CLIENT_ID }}
+          KICK_CLIENT_SECRET: ${{ secrets.KICK_CLIENT_SECRET }}
       - run: npm ci
         if: steps.ver.outputs.skip == 'false'
       - run: npm run check

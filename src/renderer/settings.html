@@ -33,6 +33,7 @@ input[type=range]:disabled { opacity: .35; }
 .acc { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .pill { flex: 1; padding: 10px; border-radius: 10px; font-weight: 800; font-size: 14px; text-align: center; background: rgba(255, 255, 255, .08); }
 .pill.on { background: #9146ff; }
+.pill.kon { background: #53fc18; color: #000; }
 .btn { border: 0; border-radius: 10px; padding: 10px 14px; font: 900 14px 'Nunito', sans-serif; color: #fff; background: rgba(255, 255, 255, .1); cursor: pointer; }
 .btn.primary { background: #bc13fe; }
 .hint { font-size: 12px; opacity: .7; font-weight: 700; margin-top: 4px; line-height: 1.35; }
@@ -61,6 +62,8 @@ footer { padding: 10px 18px; font-size: 12px; opacity: .65; font-weight: 700; bo
     <h4>Kick</h4>
     <label class="tg">Juntar chat da Kick<input type="checkbox" id="kickEnabled"><span class="sw"></span></label>
     <div class="row"><div class="lb">Canal da Kick</div><input class="txt" id="kickChannel" placeholder="casalszll"></div>
+    <div class="acc"><div class="pill" id="kacct">...</div><button class="btn primary" id="klogin">Entrar</button><button class="btn" id="klogout">Sair</button></div>
+    <p class="hint" id="khint">Entrar com a Kick libera enviar mensagens e moderar (ban, timeout, apagar) na Kick. Para só ver o chat não precisa.</p>
 
     <h4>App</h4>
     <label class="tg">Atualizar sozinho<input type="checkbox" id="autoUpdate"><span class="sw"></span></label>

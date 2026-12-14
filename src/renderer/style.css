@@ -34,6 +34,10 @@ body.unlocked #frame { background: rgba(12, 8, 22, 0.86); border: 2px solid var(
 #feed { margin-top: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; }
 
 #composer { display: flex; gap: 8px; padding: 6px 10px 10px; flex: none; }
+.target { flex: none; border: 0; border-radius: 10px; padding: 0 10px; font-weight: 900; font-size: 13px; color: #fff; min-width: 46px; }
+.target.both { background: linear-gradient(90deg, var(--twitch) 50%, #2aa30f 50%); }
+.target.twitch { background: var(--twitch); }
+.target.kick { background: var(--kick); color: #000; }
 #msgInput { flex: 1; min-width: 0; padding: 9px 12px; border-radius: 10px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .15);
   color: #fff; font: 700 14px 'Nunito', sans-serif; outline: none; user-select: text; }
 #msgInput:focus { border-color: var(--neon); }

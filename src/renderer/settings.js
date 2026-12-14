@@ -43,6 +43,25 @@ for (const k of ['twitchChannel', 'kickChannel']) {
   $(k).addEventListener('keydown', (e) => { if (e.key === 'Enter') { commit(); $(k).blur(); } });
 }
 
+async function kickAccount() {
+  const st = await window.casal.kickAuthStatus();
+  $('kacct').textContent = !st.configured ? 'Login da Kick indisponível nesta versão'
+    : st.loggedIn ? `✔ Kick: ${st.name || 'conectada'}` : 'Kick: não conectada';
+  $('kacct').classList.toggle('kon', st.loggedIn);
+  $('klogin').hidden = !st.configured || st.loggedIn;
+  $('klogout').hidden = !st.loggedIn;
+}
+$('klogin').addEventListener('click', async () => {
+  $('klogin').disabled = true;
+  $('kacct').textContent = 'Abrindo a Kick no navegador... autorize lá';
+  const r = await window.casal.kickLogin();
+  $('klogin').disabled = false;
+  if (!r.ok) $('khint').textContent = r.error;
+  kickAccount();
+});
+$('klogout').addEventListener('click', async () => { await window.casal.kickLogout(); kickAccount(); });
+window.casal.onKickAuth(kickAccount);
+
 $('logout').addEventListener('click', async () => { await window.casal.authLogout(); account(); });
 $('close').addEventListener('click', () => window.casal.closeSettings());
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.casal.closeSettings(); });
@@ -53,5 +72,6 @@ window.casal.onAuth(account);
 (async () => {
   fill(await window.casal.getSettings());
   account();
+  kickAccount();
   $('ver').textContent = `CasalszLL Chat · versão ${await window.casal.version()}`;
 })();
