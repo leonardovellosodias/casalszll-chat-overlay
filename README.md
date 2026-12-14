@@ -20,4 +20,4 @@ O app procura versão nova sozinho e instala quando você fecha.
 
 ## Para quem mantém o código
 - `npm install` e `npm start` para rodar.
-- Para lançar versão nova: mude `version` no `package.json`, faça commit e crie uma tag `vX.Y.Z`. O GitHub Actions monta o `.exe` e publica no Releases.
+- Para lançar versão nova: mude `version` no `package.json` e faça commit na `main`. O GitHub Actions cria a tag, monta o `.exe` e publica no Releases.

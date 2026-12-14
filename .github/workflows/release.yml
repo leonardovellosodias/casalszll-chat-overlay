@@ -1,9 +1,11 @@
 name: Gerar instalador
 
+# Roda quando a versão do package.json muda na main (ou manualmente).
+# Cria a tag vX.Y.Z, monta o .exe e publica no Releases (o app se atualiza por lá).
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+    paths: [package.json]
   workflow_dispatch:
 
 permissions:
@@ -14,13 +16,36 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Ver se a versão já foi publicada
+        id: ver
+        shell: bash
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VER" >/dev/null 2>&1; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Criar a tag
+        if: steps.ver.outputs.skip == 'false'
+        shell: bash
+        run: |
+          if ! git rev-parse "${{ steps.ver.outputs.tag }}" >/dev/null 2>&1; then
+            git tag "${{ steps.ver.outputs.tag }}"
+            git push origin "${{ steps.ver.outputs.tag }}"
+          fi
       - uses: actions/setup-node@v4
+        if: steps.ver.outputs.skip == 'false'
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+        if: steps.ver.outputs.skip == 'false'
       - run: npm run check
+        if: steps.ver.outputs.skip == 'false'
       - name: Montar e publicar o instalador
+        if: steps.ver.outputs.skip == 'false'
         run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
