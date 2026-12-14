@@ -24,7 +24,8 @@ jobs:
         run: |
           VER=$(node -p "require('./package.json').version")
           echo "tag=v$VER" >> "$GITHUB_OUTPUT"
-          if gh release view "v$VER" >/dev/null 2>&1; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
+          # Só pula se a versão já tem o instalador .exe publicado.
+          if gh release view "v$VER" --json assets --jq '.assets[].name' 2>/dev/null | grep -q '\.exe$'; then echo "skip=true" >> "$GITHUB_OUTPUT"; else echo "skip=false" >> "$GITHUB_OUTPUT"; fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Criar a tag
