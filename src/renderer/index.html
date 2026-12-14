@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; connect-src 'self' https: wss:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<title>CasalszLL Chat</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="unlocked">
+  <div id="frame">
+    <header id="bar">
+      <span class="dot" id="statusDot"></span>
+      <span id="barTitle">Chat ao vivo</span>
+      <span class="sp"></span>
+      <button class="ic" id="btnLock" title="Travar (Ctrl+Alt+F9)">🔓</button>
+      <button class="ic" id="btnSettings" title="Configurações">⚙</button>
+      <button class="ic" id="btnClose" title="Fechar o app">✕</button>
+    </header>
+
+    <main id="feedWrap">
+      <div id="feed"></div>
+      <button id="jumpDown" hidden>⬇ Novas mensagens</button>
+    </main>
+
+    <section id="login" hidden>
+      <div class="loginCard">
+        <h2>Entrar com a Twitch</h2>
+        <p id="loginText">Clique no botão abaixo. O navegador vai abrir na página da Twitch: confira se o código é o mesmo e clique em <b>Autorizar</b>.</p>
+        <div id="loginCode" hidden></div>
+        <button id="btnLogin" class="primary">Entrar com a Twitch</button>
+        <button id="btnLoginCancel" class="ghost" hidden>Cancelar</button>
+        <p id="loginError" class="err"></p>
+      </div>
+    </section>
+
+    <footer id="composer">
+      <input id="msgInput" type="text" maxlength="500" placeholder="Enviar mensagem..." autocomplete="off">
+      <button id="btnSend" class="primary">Enviar</button>
+    </footer>
+    <div id="grip" title="Arraste para redimensionar"></div>
+  </div>
+
+  <div id="userCard" hidden>
+    <h4 id="ucName"></h4>
+    <p id="ucInfo"></p>
+    <button data-act="to60">⏱ Timeout 1 min</button>
+    <button data-act="to600">⏱ Timeout 10 min</button>
+    <button data-act="del" id="ucDel">🗑 Apagar esta mensagem</button>
+    <button data-act="ban" class="danger" id="ucBan">⛔ Banir</button>
+    <button data-act="close" class="ghost">Fechar</button>
+    <p id="ucMsg" class="err"></p>
+  </div>
+
+  <div id="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

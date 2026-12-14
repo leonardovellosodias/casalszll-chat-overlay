@@ -1,0 +1,64 @@
+{
+  "name": "casalszll-chat-overlay",
+  "productName": "CasalszLL Chat",
+  "version": "1.0.0",
+  "description": "Chat da live (Twitch + Kick) sobreposto ao jogo",
+  "main": "src/main.js",
+  "author": "CasalszLL",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/twitch-auth.js && node --check src/kick-lookup.js && node --check src/store.js && node --check src/renderer/app.js && node --check src/renderer/settings.js",
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "br.com.casalszll.chatoverlay",
+    "productName": "CasalszLL Chat",
+    "copyright": "CasalszLL",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "CasalszLL-Chat-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CasalszLL Chat",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "leonardovellosodias",
+        "repo": "casalszll-chat-overlay",
+        "releaseType": "release"
+      }
+    ]
+  }
+}
