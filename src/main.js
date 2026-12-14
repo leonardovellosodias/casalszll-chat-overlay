@@ -3,7 +3,7 @@ const { app, BrowserWindow, globalShortcut, ipcMain, Menu, Tray, screen, shell, 
 const path = require('path');
 const store = require('./store');
 const twitch = require('./twitch-auth');
-const { lookupKick } = require('./kick-lookup');
+const { lookupKick, kickPusher } = require('./kick-lookup');
 
 const HOTKEY = 'Control+Alt+F9';
 const MIN_W = 260, MAX_W = 1000, MIN_H = 160, MAX_H = 1400;
@@ -241,6 +241,8 @@ ipcMain.handle('kick:lookup', async (_e, force) => {
   if (r) store.set({ kickChatroomId: r.chatroomId, kickChannelId: r.channelId });
   return r;
 });
+
+ipcMain.handle('kick:pusher', () => kickPusher());
 
 ipcMain.handle('win:toggleLock', () => { setLocked(!locked); return locked; });
 ipcMain.handle('win:isLocked', () => locked);

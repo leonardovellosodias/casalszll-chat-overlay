@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('casal', {
   onAuth: on('auth:changed'),
 
   kickLookup: (force) => ipcRenderer.invoke('kick:lookup', force),
+  kickPusher: () => ipcRenderer.invoke('kick:pusher'),
 
   toggleLock: () => ipcRenderer.invoke('win:toggleLock'),
   isLocked: () => ipcRenderer.invoke('win:isLocked'),

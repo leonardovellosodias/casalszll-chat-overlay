@@ -1,7 +1,7 @@
 {
   "name": "casalszll-chat-overlay",
   "productName": "CasalszLL Chat",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Chat da live (Twitch + Kick) sobreposto ao jogo",
   "main": "src/main.js",
   "author": "CasalszLL",

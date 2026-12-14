@@ -36,6 +36,14 @@ jobs:
             git tag "${{ steps.ver.outputs.tag }}"
             git push origin "${{ steps.ver.outputs.tag }}"
           fi
+      - name: Criar o release (antes de enviar os arquivos)
+        if: steps.ver.outputs.skip == 'false'
+        shell: bash
+        run: |
+          gh release view "${{ steps.ver.outputs.tag }}" >/dev/null 2>&1 || \
+            gh release create "${{ steps.ver.outputs.tag }}" --title "CasalszLL Chat ${{ steps.ver.outputs.tag }}" --notes "Baixe o arquivo CasalszLL-Chat-Setup-*.exe abaixo e dê dois cliques para instalar."
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v4
         if: steps.ver.outputs.skip == 'false'
         with:

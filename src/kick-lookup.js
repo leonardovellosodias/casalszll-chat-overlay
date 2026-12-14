@@ -48,8 +48,31 @@ function viaHiddenWindow(slug) {
   });
 }
 
+// Números já conhecidos do canal do casal (caso a Kick bloqueie a consulta).
+const KNOWN = { casalszll: { chatroomId: 112329492, channelId: 112619004 } };
+
 async function lookupKick(slug) {
-  return (await viaFetch(slug)) || (await viaHiddenWindow(slug));
+  return (await viaFetch(slug)) || (await viaHiddenWindow(slug)) || KNOWN[String(slug).toLowerCase()] || null;
 }
 
-module.exports = { lookupKick };
+// A Kick troca a "chave" do servidor de chat de vez em quando (mudou em out/2026).
+// Pergunta a chave atual para a própria Kick; se não der, usa a última conhecida.
+const FALLBACK_PUSHER = { key: '34bf7a0ff419a2a775b9', cluster: 'us2' };
+async function kickPusher() {
+  try {
+    const res = await net.fetch('https://web.kick.com/api/v1/realtime/connection', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        client: { id: require('crypto').randomUUID(), type: 'web' },
+        capabilities: { accepted_providers: [{ provider: 'pusher' }] }
+      })
+    });
+    const d = await res.json();
+    const c = (d?.data?.connections || []).find((x) => x.provider === 'pusher')?.credentials;
+    if (c?.app_key) return { key: c.app_key, cluster: c.cluster || 'us2' };
+  } catch {}
+  return FALLBACK_PUSHER;
+}
+
+module.exports = { lookupKick, kickPusher };

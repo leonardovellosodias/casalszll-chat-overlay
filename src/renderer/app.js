@@ -284,10 +284,13 @@ function connectTwitchWs(url = 'wss://eventsub.wss.twitch.tv/ws?keepalive_timeou
 }
 
 let warnedFollow = false;
+let twitchAnnounced = false;
 async function subscribeAll(sessionId) {
+  let chatOk = false;
   for (const [type, version, condition] of twitchSubs(broadcaster.id, session.userId)) {
     try {
       await helix('POST', '/eventsub/subscriptions', { type, version, condition, transport: { method: 'websocket', session_id: sessionId } });
+      if (type === 'channel.chat.message') chatOk = true;
     } catch (e) {
       if (type === 'channel.follow') {
         if (!warnedFollow) notice(`Avisos de novo seguidor só funcionam se você for dono ou moderador de ${broadcaster.login}.`, 'err');
@@ -297,6 +300,8 @@ async function subscribeAll(sessionId) {
       }
     }
   }
+  if (chatOk && !twitchAnnounced) notice(`Chat da Twitch conectado (${broadcaster.login}) ✅`);
+  if (chatOk) twitchAnnounced = true;
 }
 
 function handleTwitchEvent(type, ev) {
@@ -320,6 +325,7 @@ function handleTwitchEvent(type, ev) {
 
 async function startTwitch() {
   twsGen++;
+  twitchAnnounced = false;
   if (tws) { tws.onclose = null; tws.close(); tws = null; }
   session = await window.casal.authSession();
   if (!session) { showLogin(); setStatus(); return; }
@@ -416,10 +422,11 @@ $('#userCard').addEventListener('click', async (e) => {
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeCard(); });
 
 // ================= Kick =================
-const KICK_WS = 'wss://ws-us2.pusher.com/app/32cbd69e4b950bf97679?protocol=7&client=js&version=8.4.0&flash=false';
+let kickPusherCfg = null; // { key, cluster } pedido à Kick
 let kws = null;
 let kickGen = 0;
 let kickRetry = 0;
+let kickAnnounced = false;
 
 function kickContent(text) {
   const parts = [];
@@ -494,6 +501,7 @@ function handleKick(event, raw) {
 
 async function startKick() {
   kickGen++;
+  kickAnnounced = false;
   if (kws) { kws.onclose = null; kws.close(); kws = null; }
   if (!settings.kickEnabled || !settings.kickChannel) return;
   const gen = kickGen;
@@ -504,7 +512,9 @@ async function startKick() {
     setTimeout(() => { if (gen === kickGen) startKick(); }, 60000);
     return;
   }
-  const ws = new WebSocket(KICK_WS);
+  if (!kickPusherCfg) kickPusherCfg = await window.casal.kickPusher();
+  if (gen !== kickGen) return;
+  const ws = new WebSocket(`wss://ws-${kickPusherCfg.cluster}.pusher.com/app/${kickPusherCfg.key}?protocol=7&client=js&version=8.4.0&flash=false`);
   kws = ws;
   let ping = null;
   ws.onmessage = (e) => {
@@ -515,9 +525,15 @@ async function startKick() {
       ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: `chatrooms.${ids.chatroomId}.v2` } }));
       if (ids.channelId) ws.send(JSON.stringify({ event: 'pusher:subscribe', data: { auth: '', channel: `channel.${ids.channelId}` } }));
       ping = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ event: 'pusher:ping', data: {} })); }, 60000);
+    } else if (m.event === 'pusher_internal:subscription_succeeded' && m.channel?.startsWith('chatrooms.')) {
+      if (!kickAnnounced) notice(`Chat da Kick conectado (${settings.kickChannel}) ✅`);
+      kickAnnounced = true;
     } else if (m.event === 'pusher:ping') {
       ws.send(JSON.stringify({ event: 'pusher:pong', data: {} }));
-    } else if (m.event === 'pusher:error' && m.data?.code === 4009) {
+    } else if (m.event === 'pusher:error') {
+      let code = m.data?.code;
+      if (typeof m.data === 'string') { try { code = JSON.parse(m.data).code; } catch {} }
+      if (code >= 4000 && code < 4100) kickPusherCfg = null; // chave mudou: pergunta de novo
       ws.close();
     } else if (!m.event.startsWith('pusher')) {
       handleKick(m.event, m.data);
@@ -528,6 +544,7 @@ async function startKick() {
     if (gen !== kickGen) return;
     kws = null;
     const wait = Math.min(30000, 1000 * 2 ** kickRetry++);
+    if (kickRetry === 4) notice('O chat da Kick caiu. Tentando reconectar...', 'err');
     setTimeout(async () => {
       if (gen !== kickGen) return;
       if (kickRetry > 4) await window.casal.kickLookup(true); // talvez o número da sala mudou
